@@ -1,0 +1,54 @@
+name: CoinDCX Maintenance Alert
+
+on:
+  schedule:
+    # Every 15 minutes, avoiding the top of the hour.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Choose Telegram test or real maintenance check'
+        type: choice
+        required: true
+        default: test-and-check
+        options:
+          - test-and-check
+          - test
+          - check
+
+permissions:
+  contents: write
+
+concurrency:
+  group: coindcx-maintenance-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check maintenance and send Telegram alerts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MODE: ${{ inputs.mode || 'check' }}
+          ALERT_INCIDENTS: 'true'
+        run: python3 coindcx_maintenance_bot.py --mode "$MODE"
+
+      - name: Save notification history
+        if: always()
+        run: |
+          if [ -f coindcx_alert_state.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add coindcx_alert_state.json
+            if ! git diff --cached --quiet; then
+              git commit -m "Update CoinDCX alert history"
+              git push
+            fi
+          fi
